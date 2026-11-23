@@ -3,6 +3,7 @@
   "short_name": "開口",
   "description": "英文口說練習：每日菜單打卡、AI 對話教練、句子複習、影子跟讀與 4/3/2 計時",
   "lang": "zh-Hant-TW",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -7,6 +7,9 @@
 <meta name="theme-color" content="#1E5C48" media="(prefers-color-scheme: light)" data-pages-only>
 <meta name="theme-color" content="#0D1311" media="(prefers-color-scheme: dark)" data-pages-only>
 <meta name="apple-mobile-web-app-title" content="開口" data-pages-only>
+<meta name="apple-mobile-web-app-capable" content="yes" data-pages-only>
+<meta name="mobile-web-app-capable" content="yes" data-pages-only>
+<meta name="format-detection" content="telephone=no">
 <link rel="manifest" href="manifest.webmanifest" data-pages-only>
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" data-pages-only>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -7585,8 +7588,17 @@ function setupInstall() {
 }
 function fillInstall() {
   const f = $('#set-install-field'); if (!f) return;
-  f.hidden = !canInstall() || isStandalone();
+  // Opened from the iPhone home screen: nothing to install, but say what differs from Safari (the microphone, the data).
+  const iosApp = canInstall() && isStandalone() && isIOS;
+  f.hidden = !canInstall() || (isStandalone() && !iosApp);
   if (f.hidden) return;
+  $('#set-install-field .label').textContent = iosApp ? '主畫面 App' : '加到主畫面';
+  if (iosApp) {
+    $('#set-install').hidden = true;
+    $('#set-install-help').textContent = '你現在是從 iPhone 主畫面打開的。這裡的資料和 Safari 分開存放，要搬資料用上面的備份檔。'
+      + 'iPhone 從主畫面打開時不能用頁面裡的麥克風：點文字框後按鍵盤上的麥克風用聽寫；要用「唸一次」檢查和語音對話，請在 Safari 打開同一個網址。朗讀和 4/3/2 錄音照樣可以用。';
+    return;
+  }
   $('#set-install').hidden = !S.installEvt;
   $('#set-install-help').textContent = S.installEvt
     ? '裝到主畫面後，從圖示打開就像一個 App，沒有網路時也能打開頁面。'
