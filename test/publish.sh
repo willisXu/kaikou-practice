@@ -178,6 +178,19 @@ ok "S25 not on main: refuses, publishes nothing" '[ "$(code)" = 1 ] && has "不�
 seed; (cd "$T/work" && echo private > "會議筆記.txt" && echo '// new' > docs/extra.js && echo '<!-- s28 -->' >> docs/index.html && git add -A); run 'y\n'
 ok "S28 a new file staged beforehand is shown as ??, not published, and kept in the folder" '[ "$(code)" = 0 ] && has "?? 會議筆記.txt" && ! git --git-dir=$T/remote.git cat-file -e "main:會議筆記.txt" 2>/dev/null && git --git-dir=$T/remote.git cat-file -e main:docs/extra.js && git --git-dir=$T/remote.git show main:docs/index.html | grep -q s28 && [ "$(cat "$T/work/會議筆記.txt")" = private ]'
 
+# S29 a file taken out of the repo beforehand with "git rm --cached" (it stays in the folder, it is not one of the kinds
+# that are added again): it leaves GitHub as asked, together with the page change
+seed; (cd "$T/work" && git rm -q --cached package-lock.json && echo '<!-- s29 -->' >> docs/index.html); run 'y\n'
+ok "S29 a file untracked beforehand (git rm --cached) leaves GitHub and stays in the folder" '[ "$(code)" = 0 ] && ! git --git-dir=$T/remote.git cat-file -e main:package-lock.json 2>/dev/null && git --git-dir=$T/remote.git show main:docs/index.html | grep -q s29 && [ -f "$T/work/package-lock.json" ]'
+
+# S30 a new file only announced beforehand with "git add -N" is not published either
+seed; (cd "$T/work" && echo private > "會議筆記.txt" && git add -N "會議筆記.txt" && echo '<!-- s30 -->' >> docs/index.html); run 'y\n'
+ok "S30 a new file announced beforehand (git add -N) is shown as ??, not published, and kept in the folder" '[ "$(code)" = 0 ] && has "?? 會議筆記.txt" && ! git --git-dir=$T/remote.git cat-file -e "main:會議筆記.txt" 2>/dev/null && git --git-dir=$T/remote.git show main:docs/index.html | grep -q s30 && [ "$(cat "$T/work/會議筆記.txt")" = private ]'
+
+# S31 a file of the repo renamed beforehand with "git mv" goes out under its new name
+seed; (cd "$T/work" && git mv README.md README-zh.md && echo '<!-- s31 -->' >> docs/index.html); run 'y\n'
+ok "S31 a rename staged beforehand (git mv) is published as a rename" '[ "$(code)" = 0 ] && git --git-dir=$T/remote.git cat-file -e main:README-zh.md && ! git --git-dir=$T/remote.git cat-file -e main:README.md 2>/dev/null && git --git-dir=$T/remote.git show main:docs/index.html | grep -q s31'
+
 echo "passed $pass, failed $fail"
 rm -rf "$T"
 [ "$fail" = 0 ]
