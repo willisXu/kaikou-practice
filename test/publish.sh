@@ -2,7 +2,7 @@
 # 推送到GitHub.command（Mac 版發布腳本）的測試：用一個本機的「GitHub」（bare repo）和這個 repo 的複本，
 # 照著學員會遇到的情況跑一遍，檢查發布了什麼、留下了什麼。不會碰到真的 GitHub，也不會改到這個資料夾。
 # 執行：bash test/publish.sh（Mac 或 Linux，需要 git；Windows 可以在 Git Bash 裡跑）。
-# 推送到GitHub.bat（Windows 版）做的是同樣的檢查，但這裡沒辦法執行它。
+# 推送到GitHub.bat（Windows 版）做的是同樣的檢查（S28、S30、S32–S34 檢查的那幾項它還沒有），但這裡沒辦法執行它。
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 SCRIPT_SRC="$REPO/推送到GitHub.command"
 T=$(mktemp -d)
@@ -190,6 +190,25 @@ ok "S30 a new file announced beforehand (git add -N) is shown as ??, not publish
 # S31 a file of the repo renamed beforehand with "git mv" goes out under its new name
 seed; (cd "$T/work" && git mv README.md README-zh.md && echo '<!-- s31 -->' >> docs/index.html); run 'y\n'
 ok "S31 a rename staged beforehand (git mv) is published as a rename" '[ "$(code)" = 0 ] && git --git-dir=$T/remote.git cat-file -e main:README-zh.md && ! git --git-dir=$T/remote.git cat-file -e main:README.md 2>/dev/null && git --git-dir=$T/remote.git show main:docs/index.html | grep -q s31'
+
+# S32 a file taken out with "git rm --cached" and listed in .gitignore, while GitHub has moved on: combining the two would
+# overwrite and then delete the copy in the folder, so the script stops before that and names the file
+seed; (cd "$T/other" && git pull -q && echo "v1" > "客戶筆記.txt" && git add "客戶筆記.txt" && git commit -qm "notes" && git push -q origin HEAD:main)
+(cd "$T/work" && git pull -q && echo "只在這台電腦" >> "客戶筆記.txt" && git rm -q --cached "客戶筆記.txt" && echo "客戶筆記.txt" >> .gitignore)
+(cd "$T/other" && echo "remote line" >> README.md && git commit -qam "remote change" && git push -q origin HEAD:main); R0=$(remote_head); run 'y\n'
+ok "S32 untracked-but-kept file + GitHub ahead: stops, the copy in the folder is kept" '[ "$(code)" = 1 ] && has "沒有成功" && has "客戶筆記.txt" && [ "$(remote_head)" = "$R0" ] && grep -q "只在這台電腦" "$T/work/客戶筆記.txt"'
+
+# S33 a file renamed beforehand with "git mv" and then filled with something else is a new file, not a rename: it stays here
+seed; (cd "$T/work" && git mv README.md "筆記.md" && echo "private" > "筆記.md" && echo '<!-- s33 -->' >> docs/index.html); run 'y\n'
+ok "S33 a staged rename whose content was replaced afterwards is not published" '[ "$(code)" = 0 ] && has "?? 筆記.md" && ! git --git-dir=$T/remote.git cat-file -e "main:筆記.md" 2>/dev/null && git --git-dir=$T/remote.git show main:docs/index.html | grep -q s33 && [ "$(cat "$T/work/筆記.md")" = private ]'
+
+# S34 a new file staged beforehand whose name starts with ":" (pathspec magic) is unstaged like any other
+seed; (cd "$T/work" && echo private > ":secret.txt" && echo '<!-- s34 -->' >> docs/index.html && git add -A); run 'y\n'
+ok "S34 a staged new file named like pathspec magic is not published" '[ "$(code)" = 0 ] && ! git --git-dir=$T/remote.git cat-file -e "main::secret.txt" 2>/dev/null && git --git-dir=$T/remote.git show main:docs/index.html | grep -q s34'
+
+# S35 the rename is recognised with -M even when this computer's Git is set not to look for renames
+seed; (cd "$T/work" && git config diff.renames false && git mv README.md README-zh.md && echo '<!-- s35 -->' >> docs/index.html); run 'y\n'
+ok "S35 a staged rename is published with diff.renames=false" '[ "$(code)" = 0 ] && git --git-dir=$T/remote.git cat-file -e main:README-zh.md && ! git --git-dir=$T/remote.git cat-file -e main:README.md 2>/dev/null'
 
 echo "passed $pass, failed $fail"
 rm -rf "$T"

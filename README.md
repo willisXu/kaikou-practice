@@ -176,7 +176,7 @@ npm test
 
 共 258 項檢查，全部通過時最後印出「全部 258 項檢查通過」，截圖存到 `test/shots/`。只跑其中幾段：`npm test -- 3b,6`（每種命令列都能用；也可以用環境變數 `ONLY=3b,6 npm test`。段落編號見 `test/run.js` 每段的標題；寫錯編號會直接報錯，一項都沒跑也算失敗）。每次執行把測試頁寫成 `test/harness-<程序編號>.html`，跑完就刪掉，同時跑兩次也不會互相干擾。頁面只在最近 10 分鐘內有人用時才每 3 分鐘重新讀取，所以要等這次讀取的測試先模擬點一下頁面（`tick`）再快轉時鐘。需要 Node.js 20 以上。
 
-發布腳本（Mac 版 `推送到GitHub.command`）另有測試：`bash test/publish.sh`（Mac 或 Linux，需要 Git；Windows 可以在 Git Bash 裡跑）。它用本機的假 GitHub 照著各種情況跑一遍：沒有變更、發布、取消、GitHub 上有新版、衝突、別的方式做的 commit、第一次設定名字和 email（按 Y 再按 Enter）、沒有 Git、推送被拒或要登入、還沒完成的 rebase／merge／cherry-pick／revert、從暫存拿回變更時留下的衝突、檔案或 commit 裡留著衝突標記、網頁被改名或只存了一半、docs/ 裡的備份檔、錄音和筆記（只有網頁、程式和圖示會發布）、server/ 裡新的程式（會發布）和 `.env`、筆記（不會發布）、不在 main 分支上、別的程式先暫存起來的新檔案（筆記不會發布，留在資料夾裡）、先用 `git rm --cached` 取消追蹤的檔案（照樣從 GitHub 拿掉）和先用 `git mv` 改的名字（照樣發布）。Windows 版做同樣的檢查（「先暫存起來的新檔案」這一項還沒有），但這裡沒辦法執行它。
+發布腳本（Mac 版 `推送到GitHub.command`）另有測試：`bash test/publish.sh`（Mac 或 Linux，需要 Git；Windows 可以在 Git Bash 裡跑）。它用本機的假 GitHub 照著各種情況跑一遍：沒有變更、發布、取消、GitHub 上有新版、衝突、別的方式做的 commit、第一次設定名字和 email（按 Y 再按 Enter）、沒有 Git、推送被拒或要登入、還沒完成的 rebase／merge／cherry-pick／revert、從暫存拿回變更時留下的衝突、檔案或 commit 裡留著衝突標記、網頁被改名或只存了一半、docs/ 裡的備份檔、錄音和筆記（只有網頁、程式和圖示會發布）、server/ 裡新的程式（會發布）和 `.env`、筆記（不會發布）、不在 main 分支上、別的程式先暫存起來的新檔案（筆記不會發布，留在資料夾裡）、先用 `git rm --cached` 取消追蹤的檔案（照樣從 GitHub 拿掉）和先用 `git mv` 改的名字（照樣發布；改名後整份換掉內容的算新檔案）、取消追蹤的檔案碰上 GitHub 有新版本（先停下來，資料夾裡的那份不會被蓋掉或刪掉）。Windows 版做同樣的檢查（「先暫存起來的新檔案」和「取消追蹤的檔案碰上 GitHub 有新版本」這兩項還沒有），但這裡沒辦法執行它。
 
 ## 更新與發布
 

@@ -1,6 +1,7 @@
 #!/bin/bash
 # 開口練習室：把這個資料夾的變更發布到公開的 GitHub repo willisXu/kaikou-practice（Mac 版，點兩下就會在「終端機」裡執行）。
-# 和 推送到GitHub.bat（Windows 版）做一樣的事：
+# 和 推送到GitHub.bat（Windows 版）做一樣的事（「先暫存的新檔案不發布」和「GitHub 有新版本時不蓋掉沒交給 Git 管理的檔案」
+# 這兩項目前只有這一版有）：
 # - 只發布 repo 裡原有的檔案、docs/、test/、tools/ 裡新的網頁、程式與圖示，和教練伺服器新的程式、package.json 與
 #   render.yaml（依副檔名）；其他新檔案（例如匯出的備份檔、4/3/2 的錄音、合併工具留下的檔案、放金鑰的 server/.env）
 #   可能有私人的內容，只留在這台電腦。
@@ -123,13 +124,17 @@ echo "== [1/3] 要發布的變更"
 # package.json 與 render.yaml（git 的 glob 不會跨資料夾）。
 # 新檔案一個一個加：某一類一個都沒有時（例如 docs/ 裡唯一的 .js 被刪掉了），git add 不會因為「沒有符合的檔案」而停下來，
 # 下面的檢查才能說明哪裡不對。
-# 別的程式先暫存起來的新檔案（例如在 VS Code 按了「暫存所有變更」，或用 git add -N 先登記）先退出暫存，不動資料夾裡的檔案：
+git add -u || failed
+# 別的程式先暫存起來的新檔案（例如在 VS Code 按了「暫存所有變更」，或用 git add -N 先登記）退出暫存，不動資料夾裡的檔案：
 # 不屬於上面那幾類的可能有私人的內容，不能跟著發布出去；屬於的，下面會照規則再加回來。
 # 只退「新增」。其他已經暫存的動作照原樣保留，例如用 git rm --cached 讓某個檔案不再發布、用 git mv 改名：
 # 整個暫存區清掉的話，這些會被默默還原，想拿掉的檔案就繼續留在 GitHub 上。
+# 放在 git add -u 之後：是不是「新增」要看實際要發布的內容（先 git mv 再整份換掉內容的檔案是新檔案，不是改名）。
+# pipefail：git diff 自己失敗時也要停下來；--literal-pathspecs：檔名裡的 : * ? [ 只是字，不是 Git 的比對語法。
+set -o pipefail
 git diff --cached --ita-visible-in-index -M --diff-filter=A --name-only -z \
-  | while IFS= read -r -d '' f; do git reset -q -- "$f" || exit 1; done || failed
-git add -u || failed
+  | while IFS= read -r -d '' f; do git --literal-pathspecs reset -q -- "$f" || exit 1; done || failed
+set +o pipefail
 git -c core.quotepath=false ls-files -z -o --exclude-standard -- ':(glob)docs/*.html' ':(glob)docs/*.js' ':(glob)docs/*.webmanifest' ':(glob)docs/icons/*.png' \
   ':(glob)test/*.js' ':(glob)test/*.sh' ':(glob)tools/*.js' ':(glob)server/*.js' ':(glob)server/package.json' ':(glob)render.yaml' \
   | while IFS= read -r -d '' f; do git add -- "$f" || exit 1; done || failed
@@ -170,6 +175,22 @@ fi
 echo
 echo "== [2/3] 從 GitHub 取得最新的版本"
 git fetch origin +refs/heads/main:refs/remotes/origin/main || failed
+# GitHub 上有新的版本時，下面的 rebase 會先把資料夾換成 GitHub 的版本。GitHub 的版本裡有、這個資料夾裡也有、
+# 但這裡的這份沒有交給 Git 管理的檔案（例如剛用 git rm --cached 取消追蹤的）會擋住 rebase；
+# 如果它又列在 .gitignore 裡，Git 會直接用 GitHub 的版本蓋掉它，接著套用「刪除」把它刪掉，救不回來。先停下來。
+if ! git merge-base --is-ancestor origin/main HEAD; then
+  INWAY=$(git ls-tree -r -z --name-only origin/main | while IFS= read -r -d '' f; do
+    if { [ -e "$f" ] || [ -L "$f" ]; } && ! git --literal-pathspecs ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then printf '  %s\n' "$f"; fi
+  done)
+  if [ -n "$INWAY" ]; then
+    echo
+    echo "$INWAY"
+    echo "上面的檔案 GitHub 上的版本裡有、這個資料夾裡也有，但這裡的這份沒有交給 Git 管理（例如已經取消追蹤的檔案）。"
+    echo "直接合在一起的話，資料夾裡的這份會被 GitHub 的版本蓋掉或刪掉，所以先停在這裡。"
+    echo "請先把這些檔案搬到別的資料夾，再點一次這個檔案；發布完再搬回來。"
+    failed
+  fi
+fi
 if ! git rebase origin/main; then
   if rebasing; then
     git rebase --abort
