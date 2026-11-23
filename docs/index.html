@@ -456,6 +456,7 @@ input[type=range]{flex:1;min-width:120px;accent-color:var(--accent)}
 .sent-who.me{color:var(--accent)}
 
 /* today: the course */
+.today-cols{display:grid;gap:14px}
 .course-card{display:grid;gap:8px;border-color:var(--accent)}
 .day-nav{display:flex;flex-wrap:wrap;gap:6px}
 .day-btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:44px;min-height:40px;padding:4px 10px;border-radius:10px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);font-family:var(--font-mono);font-size:15px;font-weight:600;cursor:pointer}
@@ -488,6 +489,26 @@ input[type=range]{flex:1;min-width:120px;accent-color:var(--accent)}
 .syl-sep{color:var(--muted);font-weight:400}
 .quiz-opts.syl{grid-template-columns:repeat(auto-fit,minmax(64px,1fr))}
 
+/* Touch screens (iPhone, iPad): every control is at least 44pt to tap. Small-looking ones keep their size and get a
+   larger invisible hit area around them. */
+@media (pointer:coarse){
+  .btn,.btn.small,.tabs button,.seg button,.chip,.day-btn{min-height:44px}
+  details summary{padding-block:11px}
+  .icon-btn,.icon-btn.sm{width:44px;height:44px}
+  .link{min-height:44px}
+  .check,.mic-lang{position:relative}
+  .check::after,.mic-lang::after{content:"";position:absolute;inset:-7px}
+}
+/* Wide screens (iPad landscape, iPad Pro 13" either way, computers): 今日 in two columns, 收藏 in two balanced
+   columns; the coach, the log and the practice tools stay at a comfortable reading width in the middle. */
+@media (min-width:1000px){
+  .app{max-width:1180px;padding-inline:max(24px,env(safe-area-inset-left,0px)) max(24px,env(safe-area-inset-right,0px))}
+  main .tab > *{width:100%;max-width:820px;margin-inline:auto}
+  main #tab-today > #today-dyn:has(> .today-cols){max-width:none}
+  .today-cols{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:20px;align-items:start}
+  main #tab-saved{display:block;max-width:none;columns:2;column-gap:20px}
+  main #tab-saved > *{max-width:none;break-inside:avoid;margin:0;padding-bottom:16px}
+}
 @media (max-width:600px){
   .modes{grid-template-columns:1fr}
   .lessons{grid-template-columns:1fr}
@@ -5086,11 +5107,13 @@ function renderToday() {
         el('div', { class: 'item-top' }, el('span', { class: 'item-name', text: '進度錄音' }), el('span', { class: 'tag', text: Number(m.slice(5)) + ' 月' })),
         el('p', { class: 'item-how', text: MONTHLY_HOW[plan] }))));
 
-  fill(root, head,
-    isToday ? courseCard() : null,
-    el('h2', { class: 'section-title', text: '每天' }), daily,
-    el('h2', { class: 'section-title', text: '每週' }), weekly,
-    el('h2', { class: 'section-title', text: '每月' }), monthly);
+  // Two groups so a wide screen (iPad landscape, iPad Pro) can show them side by side; one column below that.
+  fill(root, el('div', { class: 'today-cols' },
+    el('div', { class: 'today-side panel' }, head, isToday ? courseCard() : null),
+    el('div', { class: 'today-main panel' },
+      el('h2', { class: 'section-title', text: '每天' }), daily,
+      el('h2', { class: 'section-title', text: '每週' }), weekly,
+      el('h2', { class: 'section-title', text: '每月' }), monthly)));
 }
 // A key that an earlier version of this page kept while opened as a file is removed at start (any other HTML file
 // opened in this browser could read it there); this says so until the learner has read it.
@@ -7595,8 +7618,9 @@ function fillInstall() {
   $('#set-install-field .label').textContent = iosApp ? '主畫面 App' : '加到主畫面';
   if (iosApp) {
     $('#set-install').hidden = true;
-    $('#set-install-help').textContent = '你現在是從 iPhone 主畫面打開的。這裡的資料和 Safari 分開存放，要搬資料用上面的備份檔。'
-      + 'iPhone 從主畫面打開時不能用頁面裡的麥克風：點文字框後按鍵盤上的麥克風用聽寫；要用「唸一次」檢查和語音對話，請在 Safari 打開同一個網址。朗讀和 4/3/2 錄音照樣可以用。';
+    const dev = /iPhone|iPod/.test(navigator.userAgent) ? 'iPhone' : 'iPad'; // iPadOS Safari says it is a Mac
+    $('#set-install-help').textContent = '你現在是從 ' + dev + ' 主畫面打開的。這裡的資料和 Safari 分開存放，要搬資料用上面的備份檔。'
+      + dev + ' 從主畫面打開時不能用頁面裡的麥克風：點文字框後按螢幕鍵盤上的麥克風鍵用聽寫；要用「唸一次」檢查和語音對話，請在 Safari 打開同一個網址。朗讀和 4/3/2 錄音照樣可以用。';
     return;
   }
   $('#set-install').hidden = !S.installEvt;
