@@ -173,6 +173,11 @@ ok "S26 docs/sw.js deleted: explains that the site would break, publishes nothin
 seed; R0=$(remote_head); (cd "$T/work" && git checkout -qb feature && echo '<!-- s25 -->' >> docs/index.html && git commit -qam "on a branch"); run 'y\ny\n'
 ok "S25 not on main: refuses, publishes nothing" '[ "$(code)" = 1 ] && has "不在 main 分支上" && [ "$(remote_head)" = "$R0" ]'
 
+# S28 new files staged beforehand in another program (VS Code's "Stage All Changes"): a note, which is not one of the
+# kinds that are published, is listed with ?? and stays here; the page change and the new code staged with it go out
+seed; (cd "$T/work" && echo private > "會議筆記.txt" && echo '// new' > docs/extra.js && echo '<!-- s28 -->' >> docs/index.html && git add -A); run 'y\n'
+ok "S28 a new file staged beforehand is shown as ??, not published, and kept in the folder" '[ "$(code)" = 0 ] && has "?? 會議筆記.txt" && ! git --git-dir=$T/remote.git cat-file -e "main:會議筆記.txt" 2>/dev/null && git --git-dir=$T/remote.git cat-file -e main:docs/extra.js && git --git-dir=$T/remote.git show main:docs/index.html | grep -q s28 && [ "$(cat "$T/work/會議筆記.txt")" = private ]'
+
 echo "passed $pass, failed $fail"
 rm -rf "$T"
 [ "$fail" = 0 ]

@@ -37,6 +37,11 @@ echo == [1/3] Changes to publish
 rem Files already in the repo (changed or deleted), new pages, code and icons in docs\, test\ and tools\, and the coach
 rem server's code, package.json and render.yaml (Git's glob does not cross folders). New files are added one by one: when one kind has none at all (the only .js in docs\
 rem deleted, say), git add does not stop for want of a match, and the checks below can say what is wrong.
+rem The staging area first goes back to the last commit (the files in this folder are not touched): a new file that
+rem another program staged beforehand (Stage All Changes in VS Code, say) and that is not one of those kinds may be
+rem private, so it must not go out with the rest.
+git reset -q
+if errorlevel 1 goto failed
 git add -u
 if errorlevel 1 goto failed
 for /f "delims=" %%f in ('git -c "core.quotepath=false" ls-files -o --exclude-standard -- ":(glob)docs/*.html" ":(glob)docs/*.js" ":(glob)docs/*.webmanifest" ":(glob)docs/icons/*.png" ":(glob)test/*.js" ":(glob)test/*.sh" ":(glob)tools/*.js" ":(glob)server/*.js" ":(glob)server/package.json" ":(glob)render.yaml"') do (

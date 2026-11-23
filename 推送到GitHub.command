@@ -123,6 +123,9 @@ echo "== [1/3] 要發布的變更"
 # package.json 與 render.yaml（git 的 glob 不會跨資料夾）。
 # 新檔案一個一個加：某一類一個都沒有時（例如 docs/ 裡唯一的 .js 被刪掉了），git add 不會因為「沒有符合的檔案」而停下來，
 # 下面的檢查才能說明哪裡不對。
+# 先把暫存區清回上一個 commit（不動資料夾裡的檔案）：別的程式先暫存起來的新檔案（例如在 VS Code 按了「暫存所有變更」），
+# 不屬於上面那幾類的可能有私人的內容，不能跟著發布出去。
+git reset -q || failed
 git add -u || failed
 git -c core.quotepath=false ls-files -z -o --exclude-standard -- ':(glob)docs/*.html' ':(glob)docs/*.js' ':(glob)docs/*.webmanifest' ':(glob)docs/icons/*.png' \
   ':(glob)test/*.js' ':(glob)test/*.sh' ':(glob)tools/*.js' ':(glob)server/*.js' ':(glob)server/package.json' ':(glob)render.yaml' \

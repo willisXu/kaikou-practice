@@ -4917,7 +4917,17 @@ function storeText() {
       : Store.why === 'offline' ? '這次連不上 Claude 的雲端，畫面上是這個瀏覽器裡的資料，這次的變更也先存在這裡；重新整理頁面可以再連一次，連上之後今日頁會提醒你把這些變更存到雲端。'
       : !window.claude ? '網頁版的進度只存在這個瀏覽器，不會同步到別台裝置；要搬到別台，用設定裡的備份檔。'
       : '雲端同步目前無法使用，進度只存在這個瀏覽器。';
-    return lead + '用公用電腦時，練完可以到設定清除。';
+    const web = !window.claude;
+    // On a web address, Safari on an iPhone or iPad deletes what a site stored once Safari has been used on 7 days
+    // without a visit to the site; a page opened from the home screen is spared. isIOS stands for that Safari (every
+    // browser there runs on WebKit). Safari on a Mac does the same, but nothing in this page tells it from the other
+    // browsers of a computer, so it gets no note.
+    const safari = web && KEY_HERE && isIOS && !isStandalone() ? '太久（約 7 天）沒開這個網站，Safari 可能會自動清掉這裡的資料；建議加到主畫面（設定裡有說明），或定期匯出備份檔。' : '';
+    // 清除 keeps the API key and the coach server (see clearLocalData): said while this browser holds one, which is
+    // when 設定 shows the button that removes it.
+    const key = web && String(lsGet(API_KEY_LS) || '').trim(), srv = web && KEY_HERE && lsGet(SERVER_LS);
+    const kept = key && srv ? ['API 金鑰和教練伺服器', '「移除金鑰」和「移除教練伺服器」'] : key ? ['API 金鑰', '「移除金鑰」'] : srv ? ['教練伺服器', '「移除教練伺服器」'] : null;
+    return lead + safari + '用公用電腦時，練完可以到設定清除' + (kept ? '；' + kept[0] + '不會一起清掉，要另外按' + kept[1] : '') + '。';
   }
   if (Store.mode === 'memory') return '這個瀏覽器不允許儲存資料，關掉頁面後進度會消失。';
   return '正在載入…';
@@ -7089,8 +7099,8 @@ function renderLog() {
       type: 'button', class: 'day s' + s + (k === tk ? ' today' : '') + (k === S.viewDate && k !== tk ? ' sel' : '') + (fut ? ' future' : ''),
       disabled: fut, 'data-fk': 'day-' + k, 'aria-label': mo + '月' + i + '日：' + ['沒有練習', '有練習', '達標'][s] + (fut ? '' : '，點一下看這天'),
       onclick: () => {
-        // A 4/3/2 round in progress is never dropped by looking at another day.
-        if (S.tool === 'f432' && f432Busy()) { switchTab('today'); toast('4/3/2 還在進行中，先在這裡結束它，再看其他日子。'); return; }
+        // A 4/3/2 that has something to lose (see f432Losing) is never dropped by looking at another day.
+        if (S.tool === 'f432' && f432Losing()) { switchTab('today'); toast(S.f432.state === 'done' ? '4/3/2 的錄音離開就會清掉：想保存先下載，或按「' + BACK_LABEL[backTo()] + '」離開，再看其他日子。' : '4/3/2 還在進行中，先在這裡結束它，再看其他日子。'); return; }
         if (S.tool) leaveTool();
         S.viewDate = k; switchTab('today'); focusHeading('#today-dyn .date-big');
       },
