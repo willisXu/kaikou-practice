@@ -4581,7 +4581,8 @@ function serve(root) {
     const homeScreen = "Object.defineProperty(Navigator.prototype, 'standalone', { configurable: true, get: () => true });";
     const touchMac = "Object.defineProperty(Navigator.prototype, 'platform', { configurable: true, get: () => 'MacIntel' });"
       + "Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { configurable: true, get: () => 5 });";
-    const box = (p, sel) => p.evaluate(s => { const b = document.querySelector(s).getBoundingClientRect(); return { x: Math.round(b.left), y: Math.round(b.top), w: Math.round(b.width), h: Math.round(b.height) }; }, sel);
+    // Where an element is on the page (not in the window: clicking or filling may scroll the page in between).
+    const box = (p, sel) => p.evaluate(s => { const b = document.querySelector(s).getBoundingClientRect(); return { x: Math.round(b.left + scrollX), y: Math.round(b.top + scrollY), w: Math.round(b.width), h: Math.round(b.height) }; }, sel);
     const homeNote = async p => {
       await p.click('#btn-settings');
       const n = await p.evaluate(() => ({ shown: !document.querySelector('#set-install-field').hidden, label: document.querySelector('#set-install-field .label').textContent,
