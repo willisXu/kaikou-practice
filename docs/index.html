@@ -490,24 +490,33 @@ input[type=range]{flex:1;min-width:120px;accent-color:var(--accent)}
 .quiz-opts.syl{grid-template-columns:repeat(auto-fit,minmax(64px,1fr))}
 
 /* Touch screens (iPhone, iPad): every control is at least 44pt to tap. Small-looking ones keep their size and get a
-   larger invisible hit area around them. */
+   larger invisible hit area around them. The hit area is measured from inside the border: the check (30px, 2px
+   border) needs 9px around it, 語言鍵 (30px tall, 1px border) 8px; sideways it stays inside the 6px gap of the
+   composer, so it never covers the text box or the microphone next to it. */
 @media (pointer:coarse){
   .btn,.btn.small,.tabs button,.seg button,.chip,.day-btn{min-height:44px}
-  details summary{padding-block:11px}
-  .icon-btn,.icon-btn.sm{width:44px;height:44px}
+  details summary,.scene-fold>summary{padding-block:11px}
+  .icon-btn,.icon-btn.sm,.send{width:44px;height:44px}
   .link{min-height:44px}
   .check,.mic-lang{position:relative}
-  .check::after,.mic-lang::after{content:"";position:absolute;inset:-7px}
+  .check::after{content:"";position:absolute;inset:-9px}
+  .mic-lang::after{content:"";position:absolute;inset:-8px -5px}
 }
-/* Wide screens (iPad landscape, iPad Pro 13" either way, computers): 今日 in two columns, 收藏 in two balanced
-   columns; the coach, the log and the practice tools stay at a comfortable reading width in the middle. */
+/* 收藏: the practice cards are grouped so a wide screen can give them a column of their own; below that the group
+   adds nothing (its cards are laid out as if it were not there). */
+.saved-tools{display:contents}
+/* Wide screens (iPad landscape, iPad Pro 13" either way, computers): 今日 in two columns. 收藏 in two fixed columns,
+   the practice cards on the left and 我的收藏 on the right: a card stays in its column however tall the others grow,
+   so searching 我的收藏 or answering a review never moves what is under the finger. A running review or an open
+   pronunciation lesson (我的收藏 hidden), the coach and the log stay at a comfortable reading width in the middle. */
 @media (min-width:1000px){
   .app{max-width:1180px;padding-inline:max(24px,env(safe-area-inset-left,0px)) max(24px,env(safe-area-inset-right,0px))}
   main .tab > *{width:100%;max-width:820px;margin-inline:auto}
   main #tab-today > #today-dyn:has(> .today-cols){max-width:none}
   .today-cols{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:20px;align-items:start}
-  main #tab-saved{display:block;max-width:none;columns:2;column-gap:20px}
-  main #tab-saved > *{max-width:none;break-inside:avoid;margin:0;padding-bottom:16px}
+  .saved-tools{display:grid;gap:14px;align-content:start}
+  main #tab-saved:has(> #mine-card:not([hidden])){grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+  main #tab-saved:has(> #mine-card:not([hidden])) > *{max-width:none;margin:0}
 }
 @media (max-width:600px){
   .modes{grid-template-columns:1fr}
@@ -602,11 +611,13 @@ input[type=range]{flex:1;min-width:120px;accent-color:var(--accent)}
     </section>
 
     <section id="tab-saved" class="tab panel" role="tabpanel" aria-labelledby="t-saved" hidden>
-      <div id="drill"></div>
-      <div id="pron"></div>
-      <div id="errs"></div>
-      <div id="starters"></div>
-      <div id="phrasebook"></div>
+      <div class="saved-tools">
+        <div id="drill"></div>
+        <div id="pron"></div>
+        <div id="errs"></div>
+        <div id="starters"></div>
+        <div id="phrasebook"></div>
+      </div>
       <section id="mine-card" class="card" aria-labelledby="mine-title">
         <div class="card-head">
           <h2 id="mine-title" class="card-title">我的收藏 <span id="mine-count" class="tag"></span></h2>
@@ -7335,6 +7346,28 @@ async function collectDocs() {
   }
   return { docs: out, partial };
 }
+// The backup file reaches the learner as a download, or on an iPhone or iPad through the share sheet (「儲存到檔案」
+// keeps it; AirDrop or Mail moves it to another device). Opened from the home screen, an iPhone or iPad may not save a
+// downloaded file at all, or may open it in a preview with no way back to the app, so the share sheet comes first
+// there (and in Safari too, so both work the same). Computers keep the download: their share sheet cannot save a file.
+// No file sharing, or a share sheet that does not open (the browser refuses): the download is used. Closing the share
+// sheet saves nothing. Returns 'shared', 'downloaded' or 'cancelled'.
+async function saveBackupFile(data, filename) {
+  let share = null;
+  try {
+    const file = new File([data], filename, { type: 'application/json' });
+    if (isIOS && typeof navigator.share === 'function' && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) share = { files: [file] };
+  } catch (_) { share = null; }
+  if (share) {
+    try { await navigator.share(share); return 'shared'; }
+    catch (e) { if (e && e.name === 'AbortError') return 'cancelled'; /* refused or failed: the download below */ }
+  }
+  const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+  const a = el('a', { href: url, download: filename, hidden: true });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return 'downloaded';
+}
 async function exportBackup() {
   if (!S.ready || S.exporting) return;
   S.exporting = true; fillSettings();
@@ -7358,11 +7391,8 @@ async function exportBackup() {
         if (c !== 'declined') toast(c === 'rate_limited' ? '已經有一個下載在等你確認' : ['bad_request', 'transform_error', 'too_large'].includes(c) ? '沒有存成檔案，再試一次' : '這個畫面不能下載檔案');
       }
     } else {
-      const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
-      const a = el('a', { href: url, download: filename, hidden: true });
-      document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-      toast(done);
+      // Closing the share sheet is the learner's own choice: nothing to add (like a declined download in Claude).
+      if (await saveBackupFile(data, filename) !== 'cancelled') toast(done);
     }
   } finally { S.exporting = false; fillSettings(); }
 }
@@ -7611,7 +7641,9 @@ function setupInstall() {
 }
 function fillInstall() {
   const f = $('#set-install-field'); if (!f) return;
-  // Opened from the iPhone home screen: nothing to install, but say what differs from Safari (the microphone, the data).
+  // Opened from the iPhone or iPad home screen: nothing to install, but say what differs from Safari (the data, speech
+  // recognition). The microphone itself still works there (4/3/2 records); only the browser's speech recognition is
+  // not offered to home-screen apps.
   const iosApp = canInstall() && isStandalone() && isIOS;
   f.hidden = !canInstall() || (isStandalone() && !iosApp);
   if (f.hidden) return;
@@ -7619,15 +7651,15 @@ function fillInstall() {
   if (iosApp) {
     $('#set-install').hidden = true;
     const dev = /iPhone|iPod/.test(navigator.userAgent) ? 'iPhone' : 'iPad'; // iPadOS Safari says it is a Mac
-    $('#set-install-help').textContent = '你現在是從 ' + dev + ' 主畫面打開的。這裡的資料和 Safari 分開存放，要搬資料用上面的備份檔。'
-      + dev + ' 從主畫面打開時不能用頁面裡的麥克風：點文字框後按螢幕鍵盤上的麥克風鍵用聽寫；要用「唸一次」檢查和語音對話，請在 Safari 打開同一個網址。朗讀和 4/3/2 錄音照樣可以用。';
+    $('#set-install-help').textContent = '你現在是從 ' + dev + ' 主畫面打開的。這裡的資料和 Safari 分開存放，要搬資料用上面的備份檔（匯出時出現分享選單的話，選「儲存到檔案」）。'
+      + dev + ' 從主畫面打開時不能用網頁的語音辨識，「唸一次」檢查和語音對話不能用：要用說的，點文字框後按鍵盤上的麥克風鍵用聽寫；要用「唸一次」和語音對話，請在 Safari 打開同一個網址。朗讀和 4/3/2 錄音照樣可以用。';
     return;
   }
   $('#set-install').hidden = !S.installEvt;
   $('#set-install-help').textContent = S.installEvt
     ? '裝到主畫面後，從圖示打開就像一個 App，沒有網路時也能打開頁面。'
     : isIOS
-      ? 'iPhone／iPad：用 Safari 打開這個網址，按「分享」→「加入主畫面」。從主畫面打開時，資料可能和 Safari 分開存放：先在這裡匯出備份檔，再到主畫面那邊匯入（API 金鑰也要重新輸入）。另外，iPhone 從主畫面打開時不能用頁面裡的麥克風，要用的話請在 Safari 裡開。'
+      ? 'iPhone／iPad：用 Safari 打開這個網址，按「分享」→「加入主畫面」。從主畫面打開時，資料可能和 Safari 分開存放：先在這裡匯出備份檔，再到主畫面那邊匯入（API 金鑰也要重新輸入）。另外，從主畫面打開時不能用網頁的語音辨識（「唸一次」檢查和語音對話），要用的話請在 Safari 裡開；朗讀和 4/3/2 錄音照樣可以用。'
       : 'Android：用 Chrome 打開，右上角選單 →「加到主畫面」或「安裝應用程式」。電腦：網址列右邊的安裝圖示。';
 }
 async function installApp() {

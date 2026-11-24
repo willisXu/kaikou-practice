@@ -4380,6 +4380,53 @@ function serve(root) {
     check('匯入的備份檔裡的設定是不知道設定時寫的（只有預設值和一項變更）：還沒有設定的帳號也不帶入', () => eq(r, { toast: '已合併：新增隨手記 1 則', level: 'B1', stored: false }));
     await ctx.close();
   }
+  // iPhone, iPad: the backup goes out through the share sheet (「儲存到檔案」); a share sheet that does not open, or no
+  // file sharing, falls back to the download, and closing the share sheet saves nothing. A computer downloads even
+  // where the browser could share files (its share sheet cannot save one).
+  if (want('7')) {
+    const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+    // A stand-in share sheet: it records the files it is given and answers as window.__shareAs says ('ok', the name of
+    // an error, or 'cannot' for a browser that cannot share these files).
+    const shareSheet = "window.__shares = []; window.__shareAs = 'ok';"
+      + "Object.defineProperty(Navigator.prototype, 'canShare', { configurable: true, value: d => window.__shareAs !== 'cannot' && !!(d && d.files && d.files.length) });"
+      + "Object.defineProperty(Navigator.prototype, 'share', { configurable: true, value: d => { window.__shares.push((d.files || []).map(f => f.name + '|' + f.type).join(',')); return window.__shareAs === 'ok' ? Promise.resolve() : Promise.reject(new DOMException('stand-in', window.__shareAs)); } });";
+    // One export answered as `how`: how often the share sheet has been asked so far, the downloads it started, the toast.
+    const exportAs = async (page, downloads, how) => {
+      await page.evaluate(h => { window.__shareAs = h; document.querySelector('#toast').textContent = ''; }, how);
+      const n = downloads.length;
+      await page.click('#set-export');
+      await until(page, () => !window.__kaikouTest.S.exporting);
+      await page.waitForTimeout(700); // a download, if there is one, has started by now
+      return page.evaluate(d => ({ shares: window.__shares.length, downloads: d, toast: document.querySelector('#toast').textContent }), downloads.length - n);
+    };
+    const phone = await open(base, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: IPHONE, serviceWorkers: 'block' }, 'share-iphone', null, shareSheet);
+    const got = [];
+    phone.page.on('download', d => got.push(d.suggestedFilename()));
+    await phone.page.click('#btn-settings');
+    const ok = await exportAs(phone.page, got, 'ok');
+    const refused = await exportAs(phone.page, got, 'NotAllowedError');
+    const closed = await exportAs(phone.page, got, 'AbortError');
+    const cannot = await exportAs(phone.page, got, 'cannot');
+    const file = await phone.page.evaluate(() => window.__shares[0]);
+    await phone.ctx.close();
+    const desk = await open(base, { viewport: { width: 1000, height: 800 }, serviceWorkers: 'block' }, 'share-desk', null, shareSheet);
+    const deskGot = [];
+    desk.page.on('download', d => deskGot.push(d.suggestedFilename()));
+    await desk.page.click('#btn-settings');
+    const computer = await exportAs(desk.page, deskGot, 'ok');
+    await desk.ctx.close();
+    check('iPhone、iPad 匯出備份用分享選單（.json 檔）；分享選單打不開、或不能分享檔案時改用下載；關掉分享選單就不存。電腦照樣下載', () => {
+      assert.ok(/^kaikou-backup-\d{4}-\d{2}-\d{2}\.json\|application\/json$/.test(file || ''), file);
+      eq([ok, refused, closed, cannot], [
+        { shares: 1, downloads: 0, toast: '已匯出備份檔' },
+        { shares: 2, downloads: 1, toast: '已匯出備份檔' },
+        { shares: 3, downloads: 0, toast: '' },
+        { shares: 3, downloads: 1, toast: '已匯出備份檔' },
+      ]);
+      eq(computer, { shares: 0, downloads: 1, toast: '已匯出備份檔' });
+      assert.ok(got.concat(deskGot).every(x => /^kaikou-backup-\d{4}-\d{2}-\d{2}\.json$/.test(x)), got.concat(deskGot).join());
+    });
+  }
 
   // ---------- 8. Add to home screen (GitHub Pages over http) ----------
   if (want('8')) {
@@ -4404,7 +4451,12 @@ function serve(root) {
       const j = await (await fetch(l.href)).json();
       const icons = await Promise.all(j.icons.map(async i => { const r = await fetch(new URL(i.src, l.href)); return r.ok ? r.headers.get('content-type') : r.status; }));
       const touch = await fetch(document.querySelector('link[rel="apple-touch-icon"]').href);
-      return { name: j.name, short: j.short_name, display: j.display, start: j.start_url, icons, touch: touch.ok };
+      // The app's identity as browsers work it out: a relative id is read from the root of the site (not from the
+      // manifest's folder), and no id means start_url. './' would make it the whole github.io site, shared with every
+      // other app there.
+      const start = new URL(j.start_url, l.href);
+      const id = j.id ? new URL(j.id, start.origin).href.replace(/#.*$/, '') : start.href;
+      return { name: j.name, short: j.short_name, display: j.display, start: j.start_url, id, icons, touch: touch.ok };
     });
     await page.evaluate(() => navigator.serviceWorker.ready);
     await page.reload();
@@ -4477,8 +4529,8 @@ function serve(root) {
     const cutOffline = await version();
     srv.down = false;
     await ctx.close();
-    check('加到主畫面：manifest 與圖示正確，service worker 讓頁面沒有網路也能打開，設定裡有安裝說明', () => {
-      eq(man, { name: '開口練習室', short: '開口', display: 'standalone', start: './', icons: ['image/png', 'image/png', 'image/png'], touch: true });
+    check('加到主畫面：manifest 與圖示正確（App 的 id 是 /kaikou-practice/，不是整個網站），service worker 讓頁面沒有網路也能打開，設定裡有安裝說明', () => {
+      eq(man, { name: '開口練習室', short: '開口', display: 'standalone', start: './', id: base, icons: ['image/png', 'image/png', 'image/png'], touch: true });
       eq(controlled, true);
       assert.ok(/text\/html/.test(kept || ''), 'the stored page is still the page: ' + kept);
       eq(offline, { title: '開口練習室', today: true });
@@ -4519,6 +4571,62 @@ function serve(root) {
     srv.swHead = '';
     await ctx.close();
     check('加到主畫面：瀏覽器的快取壞了（例如磁碟滿了）時，頁面和 manifest 照樣從網路打開', () => eq(r, { controlled: true, title: '開口練習室', manifest: true }));
+  }
+  // Opened from the iPhone or iPad home screen (Safari's navigator.standalone; iPadOS Safari calls itself a Mac with a
+  // touch screen): the settings say what differs from Safari. An iPad held sideways (1180 wide) shows 今日 and 收藏 in
+  // two columns, and a shorter 我的收藏 list moves nothing; a phone keeps one column.
+  if (want('8')) {
+    const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+    const IPAD = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
+    const homeScreen = "Object.defineProperty(Navigator.prototype, 'standalone', { configurable: true, get: () => true });";
+    const touchMac = "Object.defineProperty(Navigator.prototype, 'platform', { configurable: true, get: () => 'MacIntel' });"
+      + "Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { configurable: true, get: () => 5 });";
+    const box = (p, sel) => p.evaluate(s => { const b = document.querySelector(s).getBoundingClientRect(); return { x: Math.round(b.left), y: Math.round(b.top), w: Math.round(b.width), h: Math.round(b.height) }; }, sel);
+    const homeNote = async p => {
+      await p.click('#btn-settings');
+      const n = await p.evaluate(() => ({ shown: !document.querySelector('#set-install-field').hidden, label: document.querySelector('#set-install-field .label').textContent,
+        help: document.querySelector('#set-install-help').textContent, button: !document.querySelector('#set-install').hidden }));
+      await p.click('#set-done');
+      return n;
+    };
+    const phone = await open(base, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: IPHONE, serviceWorkers: 'block' }, 'home-iphone', null, homeScreen);
+    const iphone = await homeNote(phone.page);
+    const phoneToday = { side: await box(phone.page, '#today-dyn .today-side'), main: await box(phone.page, '#today-dyn .today-main') };
+    await phone.ctx.close();
+    const tablet = await open(base, { viewport: { width: 1180, height: 820 }, hasTouch: true, userAgent: IPAD, serviceWorkers: 'block' }, 'home-ipad', null, homeScreen + touchMac);
+    const tp = tablet.page;
+    const ipad = await homeNote(tp);
+    const today = { side: await box(tp, '#today-dyn .today-side'), main: await box(tp, '#today-dyn .today-main') };
+    await shot(tp, '62-ipad-today.png');
+    await tp.click('#t-saved');
+    for (let i = 0; i < 3; i++) { // three rescue-pack sentences in 我的收藏, so that a search can make the list shorter
+      await openStarters(tp);
+      await tp.click('[data-fk^="star:st:"] >> nth=' + i);
+      await until(tp, n => window.__kaikouTest.S.phrases.length === n, i + 1);
+    }
+    await until(tp, () => !window.__kaikouTest.Store.busyDoc('phrases'));
+    const place = async () => ({ tools: await box(tp, '.saved-tools'), book: await box(tp, '#phrasebook'), search: await box(tp, '#saved-search'), mine: await box(tp, '#mine-card') });
+    const before = await place();
+    await tp.fill('#saved-search', 'zzzz');
+    await tp.waitForTimeout(400); // the list is filtered 120 ms after the last key
+    const after = await place();
+    await shot(tp, '63-ipad-saved.png');
+    await tablet.ctx.close();
+    check('iPhone、iPad 從主畫面打開：設定寫「主畫面 App」，說明是 iPhone 或 iPad、資料和 Safari 分開、不能用網頁的語音辨識、朗讀和錄音照樣能用，沒有安裝按鈕', () => {
+      for (const [dev, n] of [['iPhone', iphone], ['iPad', ipad]]) {
+        eq([n.shown, n.label, n.button], [true, '主畫面 App', false]);
+        assert.ok(n.help.startsWith('你現在是從 ' + dev + ' 主畫面打開的。') && n.help.includes('分開存放') && n.help.includes('語音辨識') && n.help.includes('朗讀和 4/3/2 錄音照樣可以用'), n.help);
+      }
+    });
+    check('iPad 橫拿（1180 寬）：今日分兩欄（左邊今天的進度和課程，右邊每天、每週、每月）；手機（390 寬）維持一欄', () => {
+      assert.ok(today.main.x >= today.side.x + today.side.w && Math.abs(today.main.y - today.side.y) <= 1, JSON.stringify(today));
+      assert.ok(phoneToday.main.x === phoneToday.side.x && phoneToday.main.y >= phoneToday.side.y + phoneToday.side.h, JSON.stringify(phoneToday));
+    });
+    check('iPad 橫拿：收藏左欄是練習、右欄是我的收藏；搜尋讓我的收藏變短時，兩欄的卡片和搜尋框都不換位置', () => {
+      assert.ok(before.mine.x >= before.tools.x + before.tools.w && Math.abs(before.mine.y - before.tools.y) <= 1, JSON.stringify(before));
+      assert.ok(after.mine.h < before.mine.h, 'the list got shorter: ' + before.mine.h + ' → ' + after.mine.h);
+      eq([after.tools, after.book, after.search, { x: after.mine.x, y: after.mine.y }], [before.tools, before.book, before.search, { x: before.mine.x, y: before.mine.y }]);
+    });
   }
 
   // ---------- 9. A slow or blocked fonts host never holds the page up ----------
