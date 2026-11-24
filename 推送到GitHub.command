@@ -62,7 +62,8 @@ markers() {
 site_ok() {
   local f
   for f in docs/index.html docs/sw.js docs/manifest.webmanifest; do
-    if ! git cat-file -e "HEAD:$f" 2>/dev/null; then echo "要發布的版本裡沒有 $f（可能被搬走或改了名字），推上去網站會壞掉。"; return 1; fi
+    # ${f}：變數後面直接接全形字時要加大括號，macOS 內建的 bash 3.2 才不會把那個字的第一個位元組算進變數名稱
+    if ! git cat-file -e "HEAD:$f" 2>/dev/null; then echo "要發布的版本裡沒有 ${f}（可能被搬走或改了名字），推上去網站會壞掉。"; return 1; fi
   done
   if ! git show HEAD:docs/index.html | tail -c 1024 | grep -q '</html>'; then
     echo "要發布的 docs/index.html 不完整（最後沒有 </html>，可能只存了一半），推上去網站會壞掉。"
@@ -101,7 +102,7 @@ ABORT=$(unfinished)
 if [ -n "$ABORT" ]; then
   echo "之前把你的變更和 GitHub 上的版本合在一起的動作還沒完成，所以這次什麼都沒做。"
   echo "如果你已經手動解決了衝突，請找人幫忙完成。不然，先關掉其他用 Git 的程式（例如 VS Code），"
-  echo "在終端機進到這個資料夾執行：$ABORT，再點一次這個檔案。"
+  echo "在終端機進到這個資料夾執行：${ABORT}，再點一次這個檔案。"
   finish 1
 fi
 # 有檔案的衝突還沒解決（例如 VS Code 拉取 GitHub 的版本後，把你暫存的變更拿回來時衝突）：檔案裡還有衝突標記。
